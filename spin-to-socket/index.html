@@ -68,6 +68,8 @@ button,input{font:inherit;color:inherit}
 .tip.show{opacity:1}
 .veil{position:fixed;inset:0;background:var(--night);opacity:0;pointer-events:none;transition:opacity .28s ease;z-index:5}
 .veil.on{opacity:1}
+.scene-status{position:fixed;z-index:7;top:38%;left:0;right:0;margin:0;text-align:center;pointer-events:none;font:12px var(--mono);color:var(--soft)}
+.scene-status:empty{display:none}
 
 /* brand */
 .brand{position:fixed;z-index:6;top:calc(env(safe-area-inset-top,0px) + 18px);left:22px;display:flex;align-items:baseline;gap:12px;pointer-events:none}
@@ -305,11 +307,12 @@ details .deep p{margin:0;color:var(--soft);line-height:1.62;font-size:14.5px}
 }
 </style>
 </head>
-<body>
+<body class="ch0">
 <canvas id="stage" tabindex="-1" aria-label="3D model of the power grid. Drag to look around; click a machine to open it."></canvas>
 <div id="tags" aria-hidden="true"></div>
 <div class="tip" id="tip"></div>
 <div class="veil" id="veil"></div>
+<p class="scene-status" id="sceneStatus" role="status">Loading the 3D scene…</p>
 
 <div class="brand" aria-hidden="true"><b>Spin <span>to</span> Socket</b><small>How electricity is made, shaped and delivered</small></div>
 
@@ -374,10 +377,21 @@ details .deep p{margin:0;color:var(--soft);line-height:1.62;font-size:14.5px}
 
 <div class="nogl" id="nogl" hidden><div><h2>No 3D here</h2><p>This page needs WebGL, which is turned off in this browser. Try another browser, or turn on hardware acceleration.</p></div></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-
 (function(){
+'use strict';
+// Make the title and its button available while the 3D library downloads.
+const afterPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+let earlyStart=false;
+document.querySelector('#startBtn').onclick=()=>{
+  earlyStart=true;
+  document.querySelector('#sceneStatus').textContent='Loading the power plant…';
+};
+const library=document.createElement('script');
+library.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+library.onload=library.onerror=()=>afterPaint().then(init);
+document.head.appendChild(library);
+async function init(){
 'use strict';
 /* ================= core ================= */
 const $=(s,r=document)=>r.querySelector(s);
@@ -393,7 +407,7 @@ const rnd=seeded(7);
 const V3=(x,y,z)=>new THREE.Vector3(x,y,z);
 const fmt=(n,d=0)=>n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 
-function fail(){ $('#nogl').hidden=false; }
+function fail(){ $('#sceneStatus').textContent=''; $('#nogl').hidden=false; }
 if(!window.THREE){ fail(); $('#nogl p').textContent='The 3D library did not load. Check your connection and reload the page.'; return; }
 
 const canvas=$('#stage');
@@ -403,7 +417,7 @@ const TXS=LITE?256:512;
 let renderer;
 try{ renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'}); }
 catch(e){ fail(); return; }
-renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,LITE?1.5:2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,LITE?1.25:2));
 renderer.outputEncoding=THREE.sRGBEncoding;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure=1.08;
@@ -426,9 +440,10 @@ function buildEnv(){
   panel(8,8,V3(0,30,-10),.8,0xffffff);
   const pm=new THREE.PMREMGenerator(renderer);
   const tex=pm.fromScene(s,.035).texture; pm.dispose();
+  s.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});
   return tex;
 }
-const ENV=buildEnv();
+let ENV;
 
 /* ---------- materials ---------- */
 const std=(o)=>{const m=new THREE.MeshStandardMaterial(o);m.color.convertSRGBToLinear();m.emissive.convertSRGBToLinear();m.userData.lin=true;return m;};
@@ -911,9 +926,9 @@ function tierGeo(R,h,y,seg,tr,cIn,cTip,droop){
   return g.toNonIndexed();
 }
 function coniferGeo(seed){const tr=seeded(seed),parts=[];
-  const Ht=4.3+tr()*.5,n=9+((tr()*3)|0),cIn=lin3('#17271e'),cTip=lin3('#466a4c');
+  const Ht=4.3+tr()*.5,n=(LITE?6:9)+((tr()*3)|0),cIn=lin3('#17271e'),cTip=lin3('#466a4c');
   for(let i=0;i<n;i++){const f=i/(n-1),R=lerp(1.34,.24,Math.pow(f,.82))*(1+(tr()-.5)*.16),h=R*.72+.26,y=lerp(.72,Ht-.62,Math.pow(f,.95)),lift=.8+.34*f;
-    parts.push(tierGeo(R,h,y,f<.35?12:f<.75?10:8,tr,cIn.map(v=>v*lift),cTip.map(v=>v*lift),.3-.12*f));}
+    parts.push(tierGeo(R,h,y,LITE?(f<.5?8:6):(f<.35?12:f<.75?10:8),tr,cIn.map(v=>v*lift),cTip.map(v=>v*lift),.3-.12*f));}
   const top=new THREE.ConeGeometry(.15,.64,7,1,true);top.translate(0,Ht-.16,0);top.userData.col=cTip.map(v=>v*1.15);parts.push(top);
   const trunk=new THREE.CylinderGeometry(.03,.15,Ht*.95,7,1,true);trunk.translate(0,Ht*.475,0);trunk.userData.col=lin3('#3d2e22');
   return {leaf:mergeGeos(parts),trunk:mergeGeos([trunk])};}
@@ -1081,7 +1096,7 @@ function followShadow(S){const d=S.userData.key;if(!d)return;const D=rig.dist*ri
 /* ================= scene: the whole grid (diorama) ================= */
 const PH=['#ee6b52','#f3c24f','#5aaae8'];
 const GRID=defScene('grid',{});
-GRID.build=function(){
+GRID.build=function*(){
   const S=this.scene,G=this;S.environment=ENV;
   const HOR='#3a3431';
   G.sky=skyDome('#060a0e','#111a22',HOR,'#0c1013');S.add(G.sky);
@@ -1095,10 +1110,11 @@ GRID.build=function(){
   for(let i=0;i<300;i++){const x=-95+fr()*190,z=-20-fr()*50;if(x<-28&&x>-66&&z>-26)continue;fs1.push([x,z,.9+fr()*.9]);}
   for(let i=0;i<90;i++){const x=-95+fr()*190,z=-18-fr()*44;if(x<-28&&x>-66&&z>-26)continue;fs2.push([x,z,.9+fr()*.6]);}
   for(let i=0;i<40;i++){const x=64+fr()*30,z=-10+fr()*26;fs1.push([x,z,.8+fr()*.7]);}
-  forest(S,fs1,{kind:'conifer',palette:PINE,dim:.5});forest(S,fs2,{kind:'broad',palette:LEAF_DARK,dim:.55});
+  forest(S,fs1,{kind:'conifer',palette:PINE,dim:.5});forest(S,fs2,{kind:'broad',palette:LEAF_DARK,dim:.55,detail:LITE?0:1});
   // distant ridges
   [[-95,16,0x20262a,3],[-140,26,0x1a1f23,9],[-190,34,0x16191c,4]].forEach(([z,h,c,sd])=>{const r=seeded(sd);const s=new THREE.Shape();s.moveTo(-360,-1);let x=-360,y=h*.5;while(x<360){y=clamp(y+(r()-.5)*h*.35,h*.15,h);s.lineTo(x,y);x+=6+r()*10;}s.lineTo(360,-1);s.closePath();const m=new THREE.Mesh(new THREE.ExtrudeGeometry(s,{depth:2,bevelEnabled:false}),std({color:c,roughness:1}));m.position.z=z;S.add(m);});
 
+  yield;
   /* ---- power plant ---- */
   const plant=new THREE.Group();plant.position.set(-47,0,0);S.add(plant);
   const hallM=matTex(repeatTex(texCorrugated('#9aa6ab','hall'),5,1.6),{roughness:.6,metalness:.35,bumpScale:.025});
@@ -1127,6 +1143,7 @@ GRID.build=function(){
   const apron=new THREE.Mesh(new THREE.PlaneGeometry(36,26),matTex(repeatTex(texConcrete('apron','#5e605d','#454744',1,0),4,3),{roughness:.95}));apron.rotation.x=-PI/2;apron.position.set(-1,.02,0);apron.receiveShadow=true;plant.add(apron);
   plant.userData={click:()=>go(1),tip:'Power plant · open'};G.pick.push(plant);
 
+  yield;
   /* ---- generator step-up yard ---- */
   const gsu=new THREE.Group();gsu.position.set(-34,0,0);S.add(gsu);
   box(7,.15,9,matTex(repeatTex(texGravel(),3,4),{roughness:1,bumpScale:.03}),0,.07,0,gsu);
@@ -1137,6 +1154,7 @@ GRID.build=function(){
   for(let i=-1;i<=1;i++){const b=cyl(.2,.2,4.75,MAT.paintDark,-4.45,2.2,i*.75,gsu);b.rotation.z=PI/2;}
   gsu.userData={click:()=>go(4),tip:'Step-up transformer · open'};G.pick.push(gsu);
 
+  yield;
   /* ---- structures (instanced lattice) ---- */
   G.towerX=[-22,-9,4,17];G.phaseZ=[-5.6,0,5.6];
   const st=new Struts(MAT.alum,5);
@@ -1167,6 +1185,7 @@ GRID.build=function(){
   G.towerX.forEach(x=>{const m=new THREE.Mesh(new THREE.BoxGeometry(4.5,16,15),new THREE.MeshBasicMaterial({visible:false}));m.position.set(x,8,0);towersHit.add(m);});
   towersHit.userData={click:()=>go(5),tip:'Transmission line · open'};G.pick.push(towersHit);
 
+  yield;
   /* ---- substation ---- */
   const sub=new THREE.Group();S.add(sub);
   box(12.4,.12,13.4,matTex(repeatTex(texGravel(),6,6),{roughness:1,bumpScale:.03}),29.6,.06,0,sub);
@@ -1206,6 +1225,7 @@ GRID.build=function(){
   const cw=new THREE.Mesh(new THREE.PlaneGeometry(.7,.4),new THREE.MeshBasicMaterial({color:0xbfe0ff,toneMapped:false}));cw.position.set(-.6,1.4,.96);ch.add(cw);
   sub.userData={click:()=>go(6),tip:'Substation · open'};G.pick.push(sub);
 
+  yield;
   /* ---- distribution: street, poles, cans, recloser ---- */
   G.poleX=[37.5,43.5,49.5,55.5,61.5];const PZ=6.2;
   const road=box(40,.04,3.6,matTex(texAsphalt(),{roughness:.9}),52,.03,9.3,S);road.castShadow=false;road.receiveShadow=true;
@@ -1252,6 +1272,7 @@ GRID.build=function(){
   rec.userData={click:()=>go(6),tip:'Recloser · open'};G.pick.push(rec);
   poles.userData={click:()=>go(6),tip:'Distribution feeder · open'};G.pick.push(poles);
 
+  yield;
   /* ---- houses ---- */
   G.houseX=[39.4,47.8,54,62.4];G.houses=[];
   const town=new THREE.Group();S.add(town);
@@ -1269,8 +1290,9 @@ GRID.build=function(){
   for(let i=0;i<34;i++){const x=34+tr()*34,z=-8+tr()*6.5;if(G.houseX.some((h,k)=>x>h-3.2&&x<h+(HOUSE_STYLES[k].garage?5:3.2))&&z>-3.4)continue;(tr()<.55?tb:tc).push([x,z,.65+tr()*.5]);}
   for(let i=0;i<18;i++){const x=-28+tr()*46,z=-9-tr()*10;(tr()<.5?tb:tc).push([x,z,.8+tr()*.6]);}
   [[36.2,3.6,.7],[50.9,3.4,.75],[59.3,3.6,.8],[66.2,3.2,.8]].forEach(s=>tb.push(s));
-  forest(town,tc,{kind:'conifer',palette:PINE,dim:.75});forest(town,tb,{kind:'broad',palette:LEAF,dim:.8,detail:2});
+  forest(town,tc,{kind:'conifer',palette:PINE,dim:.75});forest(town,tb,{kind:'broad',palette:LEAF,dim:.8,detail:LITE?1:2});
 
+  yield;
   /* ---- energy flows ---- */
   const feedCurves=[0,1,2].map(p=>{const pts=[];pts.push(...sag(G.subLV[p].position.clone().add(V3(0,.6,0)),G.priAttach[0][p],.7,10));for(let i=0;i<G.poleX.length-1;i++)pts.push(...sag(G.priAttach[i][p],G.priAttach[i+1][p],.28,12).slice(1));return new THREE.CatmullRomCurve3(pts,false,'centripetal');});
   G.feedFlow=new Flow(feedCurves,{count:22,size:.36,colors:PH,speed:6,parent:S});
@@ -1283,6 +1305,7 @@ GRID.build=function(){
   G.bellMat=cloneMat(MAT.porcelain,{side:THREE.DoubleSide});G.hwMat=std({color:0xb4bbbf,metalness:.85,roughness:.36});G.ringGeo=new THREE.TorusGeometry(.33,.022,8,28);
   G.setDiscs(18);G.discN=18;
 
+  yield;
   /* ---- fault props ---- */
   G.branch=new THREE.Group();S.add(G.branch);
   const bm=std({color:0x4a3524,roughness:.9});
@@ -1292,6 +1315,7 @@ GRID.build=function(){
   G.branchHome=V3(46.5,9.25,PZ-1.25);G.branch.position.copy(G.branchHome);G.branch.visible=false;
   G.spark=glow(0xbfe0ff,3.4,0,S,46.5,9.45,PZ-1.25);G.spark2=glow(0xfff2d0,1.4,0,S,46.5,9.45,PZ-1.25);
 
+  yield;
   /* ---- tags ---- */
   G.t={
     plant:tag(G,'Power plant',V3(-47,17.5,0),{color:'#d88a56'}),
@@ -1467,7 +1491,7 @@ function hydroH(x,z){
   return lerp(-.4,h,m);
 }
 PLANT.floorAt=function(x,z){if(this.cur!=='hydro')return 0;const lake=x<-11.6&&x>-56&&z>-14&&z<13.5?7.25:0;return Math.max(0,lake,hydroH(x,z));};
-PLANT.build=function(){
+PLANT.build=function*(){
   const S=this.scene,P=this;S.environment=ENV;
   const HOR='#2f2c2c';P.sky=skyDome('#070a0e','#10171d',HOR,'#0b0e10');S.add(P.sky);
   S.fog=new THREE.Fog(new THREE.Color(HOR).convertSRGBToLinear(),55,170);
@@ -1476,6 +1500,7 @@ PLANT.build=function(){
   rbox(32,.14,13,matTex(repeatTex(texConcrete('pad','#666864','#4a4c49',4,0),5,2),{roughness:.95,bumpScale:.02}),-1,.07,0,S,.04);
   P.back=backdrop(S,{windFarm:false,farLights:false});
   const fr=seeded(31),sp=[];for(let i=0;i<160;i++){const x=-70+fr()*140,z=-30-fr()*40;sp.push([x,z,1+fr()*.9]);}forest(S,sp,{kind:'conifer',palette:PINE,dim:.5});
+  yield;
   // shared: turbine-generator train
   P.turbo=new THREE.Group();S.add(P.turbo);
   const gu=genUnit(P.turbo);P.genRotor=gu.rotor;
@@ -1485,10 +1510,12 @@ PLANT.build=function(){
   const fl=new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,.22,24),MAT.steel);fl.rotation.z=PI/2;P.coupling.add(fl);
   for(let i=0;i<6;i++){const a=i/6*TAU;box(.32,.1,.1,MAT.brass,0,Math.cos(a)*.38,Math.sin(a)*.38,P.coupling);}
   const mk=box(.24,.08,.3,std({color:0xf3c24f,roughness:.5}),0,.5,0,P.coupling);
+  yield;
   // iso-phase bus to the step-up transformer
   const busC=[-.7,0,.7].map(z=>new THREE.CatmullRomCurve3([V3(7.3,2.7,z),V3(8.6,3.2,z),V3(10.4,3.2,z)]));
   busC.forEach(c=>tube(c,.2,MAT.glass,P.turbo,20,10));
   P.busFlow=new Flow(busC,{count:7,size:.5,colors:PH,speed:3.4,parent:P.turbo});
+  yield;
   // step-up transformer (shared): tank on a pad, bolted lid, conservator, and a terminal box where the bus lands
   const gs=new THREE.Group();gs.position.set(12,0,0);S.add(gs);
   const tankM=matTex(texPaintTank(),{roughness:.55,metalness:.25,bumpScale:.01});
@@ -1504,7 +1531,8 @@ PLANT.build=function(){
   gs.userData={click:()=>go(4),tip:'Step-up transformer · open'};P.pick.push(gs);
   P.V={};
   P.builders={coal:P.buildCoal,gas:P.buildGas,nuclear:P.buildNuclear,hydro:P.buildHydro,wind:P.buildWind,solar:P.buildSolar};
-  P.cur=null;P.setVariant('coal');
+  yield;
+  P.cur=null;P.setVariant(state.plant);
 };
 PLANT.buildCoal=function(){
   const S=this.scene,g=new THREE.Group();S.add(g);const v={g,flows:[],plumes:[],fires:[]};
@@ -2522,10 +2550,12 @@ const CH=[
 },
 ];
 const CRADLE_VIEW={target:[0,2.7,0],az:.3,el:.16,dist:13.5,elMin:-.1};
-function showScene(id,view){const sc=SCENES[id];if(!sc.built){sc.build();sc.built=true;linearize(sc.scene);}
-  if(active===sc){setView(view);return;}
-  const veil=$('#veil');veil.classList.add('on');
-  setTimeout(()=>{active=sc;showTagsFor(sc);setView(view,true);rig.dist*=1.15;requestAnimationFrame(()=>veil.classList.remove('on'));},290);}
+function showScene(id,view){const sc=SCENES[id];
+  if(active===sc&&!sceneSwap){setView(view);return;}
+  return swapScene(sc,()=>{
+    activate(sc);setView(view,true);if(!reduceMotion)rig.dist*=1.15;
+  });
+}
 const DISCS={20:2,69:5,138:9,230:14,345:18,500:24,765:32};
 function kvStr(kv){return kv>=1?(kv>=100?fmt(kv,0):fmt(kv,kv>=10?1:2))+' kV':fmt(kv*1000,0)+' V';}
 function ampStr(a){return a>=1000?fmt(a,0)+' A':a>=10?fmt(a,0)+' A':fmt(a,1)+' A';}
@@ -2654,19 +2684,24 @@ function drawRibbon(){
   Array.from(nodes.children).forEach((b,k)=>{b.style.left=xOf(k)+'px';b.setAttribute('aria-current',String(k+1===cur));});
   $('#mapBtn').setAttribute('aria-current',String(cur===0));
 }
-function go(i,{instant=false}={}){lastNav=performance.now();
-  i=clamp(i,0,CH.length-1);if(i===cur)return;
-  const prev=CH[cur];if(prev&&prev.leave)prev.leave();
-  cur=i;const ch=CH[i];
-  const sc=SCENES[ch.scene];if(!sc.built){sc.build();sc.built=true;linearize(sc.scene);}
-  document.body.classList.toggle('ch0',i===0);
-  if(i>0)renderPanel(ch,i);
-  drawRibbon();
-  try{history.replaceState(null,'','#'+ch.id);}catch(e){}
-  const enter=(inst)=>{if(active!==sc){active=sc;showTagsFor(sc);}if(ch.enter)ch.enter();setView(ch.view(),inst);};
-  if(instant||!active||active===sc){enter(instant||!active);return;}
-  const veil=$('#veil');veil.classList.add('on');
-  setTimeout(()=>{enter(true);rig.dist*=1.18;requestAnimationFrame(()=>veil.classList.remove('on'));},290);
+function go(i){
+  i=clamp(i,0,CH.length-1);
+  if((i===cur&&!sceneSwap)||(i===pendingChapter&&sceneSwap))return;
+  const ch=CH[i],sc=SCENES[ch.scene];
+  const enter=()=>{
+    const prev=CH[cur];if(prev&&prev.leave)prev.leave();
+    const initial=!active,changed=active!==sc;
+    cur=i;
+    document.body.classList.toggle('ch0',i===0);
+    if(i>0)renderPanel(ch,i);
+    drawRibbon();
+    try{history.replaceState(null,'','#'+ch.id);}catch(e){}
+    activate(sc);if(ch.enter)ch.enter();
+    setView(ch.view(),initial||changed);
+    if(changed&&!initial&&!reduceMotion)rig.dist*=1.18;
+  };
+  if(active===sc&&!sceneSwap){enter();return;}
+  return swapScene(sc,enter,i===0?'Loading the grid…':i===1?'Loading the power plant…':'Loading the next scene…',i);
 }
 $('#startBtn').onclick=()=>go(1);$('#mapBtn').onclick=()=>go(0);
 $('#prevBtn').onclick=()=>go(cur-1);$('#nextBtn').onclick=()=>go(cur+1);
@@ -2713,67 +2748,81 @@ function resize(){
 }
 addEventListener('resize',resize);
 let last=performance.now(),T=0;
-let frames=0;
+
 function frame(now){
-  if(frames<3&&++frames===3)canvas.classList.add('ready');
   const dt=clamp((now-last)/1000,0,.05);last=now;T+=dt;
-  if(active){
+  if(active&&(!sceneSwap||sceneSwap.draw)){
     active.update(dt,T);updateRig(dt,!!(drag&&drag.type==='orbit'));followShadow(active.scene);
     const s=pointScale();if(Math.abs(pointMats[0]?pointMats[0].uniforms.uScale.value-s:0)>.5)pointMats.forEach(m=>m.uniforms.uScale.value=s);
     renderer.render(active.scene,camera);updateTags();doHover();
+    canvas.classList.add('ready');
+    const rendered=sceneSwap;
+    if(rendered&&rendered.draw&&!rendered.reveal){
+      rendered.reveal=true;
+      // Reveal only after a real frame, using the on-screen camera, shadows and output color space.
+      requestAnimationFrame(()=>{
+        if(sceneSwap!==rendered)return;
+        sceneSwap=null;pendingChapter=null;
+        $('#sceneStatus').textContent='';
+        $('#veil').classList.remove('on');
+      });
+    }
   }
-  const ch=CH[cur];if(ch&&ch.tick&&cur>0)ch.tick(dt,T);
+  const ch=CH[cur];if((!sceneSwap||sceneSwap.draw)&&ch&&ch.tick&&cur>0)ch.tick(dt,T);
   requestAnimationFrame(frame);
 }
-/* ================= boot ================= */
-// Background warm-up. While you read the title screen, scenes are built and each part is drawn once into a
-// tiny off-screen target, so its shaders compile and its textures upload before you ever see it. The work is
-// split into small steps run only when the browser is idle, so the animation on screen stays smooth.
-let warmRT=null,lastNav=0;
-function drawOff(sc,part){
-  const culled=[];let flipped=false;
+/* ================= scene loading ================= */
+let sceneSwap=null,pendingChapter=null;
+function activate(sc){if(active!==sc){active=sc;showTagsFor(sc);}}
+async function prepareScene(sc,job){
+  if(sc.built)return true;
+  const build=sc.build;
+  if(!sc.buildSteps){
+    const steps=build.call(sc);
+    if(steps&&typeof steps.next==='function')sc.buildSteps=steps;
+  }
+  // Each stage is demand-driven. A new tap can interrupt a staged build between groups.
+  let sliceStart=performance.now();
+  while(sc.buildSteps){
+    if(sc.buildSteps.next().done){sc.buildSteps=null;break;}
+    if(performance.now()-sliceStart<7)continue;
+    await afterPaint();
+    if(sceneSwap!==job)return false;
+    sliceStart=performance.now();
+  }
+  linearize(sc.scene);sc.built=true;
+  return true;
+}
+async function swapScene(sc,enter,label='Loading the scene…',chapter=null){
+  pendingChapter=chapter;
+  const job=sceneSwap={draw:false,reveal:false};
+  const veil=$('#veil'),status=$('#sceneStatus');
+  if(active)veil.classList.add('on');
+  status.textContent=label;
   try{
-    if(part&&!part.visible){part.visible=true;flipped=true;}
-    sc.scene.traverse(o=>{if(o.frustumCulled){o.frustumCulled=false;culled.push(o);}});
-    warmRT=warmRT||new THREE.WebGLRenderTarget(16,16);
-    renderer.setRenderTarget(warmRT);renderer.render(sc.scene,camera);
-  }catch(e){console.error(e);}
-  finally{renderer.setRenderTarget(null);if(flipped)part.visible=false;culled.forEach(o=>o.frustumCulled=true);}
-}
-function warmSteps(sc){
-  const steps=[()=>drawOff(sc,null)],done=new Set(); // first: what is on screen when you arrive
-  if(sc===PLANT&&PLANT.builders)for(const k in PLANT.builders)steps.push(()=>{const v=PLANT.ensureVariant(k);done.add(v.g);if(!v.g.visible)Q.unshift(()=>drawOff(sc,v.g));});
-  steps.push(()=>{ // then every other hidden part, one draw each
-    const hidden=[];(function walk(o){if(!o.visible){if(!done.has(o))hidden.push(o);return;}o.children.forEach(walk);})(sc.scene);
-    Q.unshift(...hidden.map(o=>()=>drawOff(sc,o)),()=>{sc.warmed=true;});
-  });
-  return steps;
-}
-const Q=[];
-const idle=cb=>window.requestIdleCallback?requestIdleCallback(cb,{timeout:2000}):setTimeout(()=>cb({timeRemaining:()=>8}),60);
-function pump(dl){
-  if(cur>0&&performance.now()-lastNav<2500)return void setTimeout(()=>idle(pump),600); // let camera moves finish first
-  let n=0;
-  while(Q.length&&(n===0||(dl&&dl.timeRemaining()>10))){const f=Q.shift();try{f();}catch(e){console.error(e);}n++;}
-  if(Q.length)idle(pump);
-}
-function queueScene(id){
-  Q.push(()=>{const sc=SCENES[id];
-    if(!sc.built){sc.build();sc.built=true;linearize(sc.scene);if(sc!==active)sc.labels.forEach(L=>L.el.style.display='none');}
-    if(!sc.warmed)Q.unshift(...warmSteps(sc));});
+    // Present the loading feedback before CPU geometry work or synchronous GPU compilation.
+    await afterPaint();
+    if(sceneSwap!==job)return;
+    if(!ENV){ENV=buildEnv();await afterPaint();}
+    if(sceneSwap!==job||!await prepareScene(sc,job)||sceneSwap!==job)return;
+    enter();job.draw=true;
+  }catch(e){
+    if(sceneSwap!==job)return;
+    console.error(e);sceneSwap=null;pendingChapter=null;veil.classList.remove('on');
+    fail();$('#nogl p').textContent='The 3D scene did not load. Try reloading the page.';
+  }
 }
 function start(data){
   resize();
   const h=(location.hash||'').replace('#','');let i=CH.findIndex(c=>c.id===h);
   if(data&&typeof data.ch==='number')i=data.ch;if(data&&data.plant&&PLANTS[data.plant])state.plant=data.plant;
-  go(i<0?0:i,{instant:true});
+  go(earlyStart?1:i<0?0:i);
   requestAnimationFrame(frame);
-  ['plant','faraday','gen','xf','grid'].forEach(queueScene);
-  setTimeout(()=>idle(pump),600); // give the title screen a moment to settle first
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(drawRibbon);
 }
 try{window.claude&&window.claude.hot&&window.claude.hot.snapshot&&window.claude.hot.snapshot(()=>({ch:cur,plant:state.plant}));}catch(e){}
 if(window.claude&&window.claude.hot&&window.claude.hot.ready)window.claude.hot.ready(start);else start(window.claude&&window.claude.hot&&window.claude.hot.data||{});
+}
 })();
 </script>
 
