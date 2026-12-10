@@ -12,6 +12,10 @@
   a:hover, a:focus-visible { border-color:#fca76f; }
   img { width:100%; display:block; height:auto; border-radius:.6rem; }
   .featured img { margin-bottom:.8rem; aspect-ratio:2048 / 1075; object-fit:cover; }
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .featured { transition:transform 1s ease-out; }
+    .featured:hover, .featured:focus-visible { transform:scale(1.035); }
+  }
   .featured strong { font-size:clamp(1.35rem,5vw,1.75rem); line-height:1.2; }
   .eyebrow { display:block; margin-bottom:.35rem; color:#fca76f; font-size:.72rem; font-weight:700; letter-spacing:.12em; text-transform:uppercase; }
   .demo { display:flex; align-items:center; gap:.85rem; margin-top:1rem; }
@@ -24,7 +28,7 @@
   <!-- Keep the newest demo in the featured position. -->
   <a class="featured" href="./inside-the-adms/">
     <span class="eyebrow">Latest demo</span>
-    <img src="./inside-the-adms/preview.webp" width="2048" height="1075" alt="" fetchpriority="high">
+    <img src="./inside-the-adms/preview.webp?v=2" width="2048" height="1075" alt="" fetchpriority="high">
     <strong>Inside the ADMS</strong>
     <span class="description">Take the operator’s seat in a fictional distribution control room and explore how the grid responds to a fault.</span>
   </a>
