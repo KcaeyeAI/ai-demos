@@ -10,12 +10,27 @@
   p { color:#ccbdd8; }
   a { display:block; margin-top:2rem; padding:1rem; border:1px solid #685277; border-radius:1rem; color:inherit; text-decoration:none; }
   a:hover, a:focus-visible { border-color:#fca76f; }
-  img { width:100%; display:block; height:auto; border-radius:.6rem; margin-bottom:.75rem; }
+  img { width:100%; display:block; height:auto; border-radius:.6rem; }
+  .featured img { margin-bottom:.8rem; aspect-ratio:2048 / 1075; object-fit:cover; }
+  .featured strong { font-size:clamp(1.35rem,5vw,1.75rem); line-height:1.2; }
+  .eyebrow { display:block; margin-bottom:.35rem; color:#fca76f; font-size:.72rem; font-weight:700; letter-spacing:.12em; text-transform:uppercase; }
+  .demo { display:flex; align-items:center; gap:.85rem; margin-top:1rem; }
+  .demo img { width:clamp(4rem,23%,9rem); flex:none; }
+  .description { display:block; color:#ccbdd8; }
 </style>
 <main>
   <h1>AI Demos</h1>
   <p>A collection of interactive experiments made with AI.</p>
-  <a href="./spin-to-socket/"><img src="./spin-to-socket/preview.png" width="2048" height="1075" alt=""><strong>Spin to Socket</strong><br>Follow electricity from a spinning turbine to your wall outlet in 3D.</a>
-  <a href="./inside-the-adms/"><strong>Inside the ADMS</strong><br>Take the operator’s seat in a fictional distribution control room and explore how the grid responds to a fault.</a>
+  <!-- Keep the newest demo in the featured position. -->
+  <a class="featured" href="./inside-the-adms/">
+    <span class="eyebrow">Latest demo</span>
+    <img src="./inside-the-adms/preview.webp" width="2048" height="1075" alt="" fetchpriority="high">
+    <strong>Inside the ADMS</strong>
+    <span class="description">Take the operator’s seat in a fictional distribution control room and explore how the grid responds to a fault.</span>
+  </a>
+  <a class="demo" href="./spin-to-socket/">
+    <img src="./spin-to-socket/preview.png" width="2048" height="1075" alt="" loading="lazy">
+    <span><strong>Spin to Socket</strong><span class="description">Follow electricity from a spinning turbine to your wall outlet in 3D.</span></span>
+  </a>
 </main>
 </html>
